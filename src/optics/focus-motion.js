@@ -26,6 +26,11 @@ function minimize(cost,lo,hi){
 function validKeys(keys,n){return Array.isArray(keys)&&keys.length&&new Set(keys).size===keys.length&&keys.every(k=>Number.isInteger(k)&&k>=0&&k<n);}
 function increasing(xs){return xs.every((x,i)=>Number.isFinite(x)&&(!i||x>xs[i-1]));}
 
+/** Zoom solves and cam splines leave a closed interior gap as f64 residue (about
+ * 1e-13 mm), which would vanish in f32 packing. Only positive residue becomes
+ * zero: negative gaps are still rejected, and image distances are not snapped. */
+export const closeResidualGap=t=>t>0&&t<1e-9?0:t;
+
 /** Normalize the explicit table first; otherwise infer the same configuration
  * family as upstream focusCam, excluding curvature changes / ambiguous zooms. */
 export function buildFocusMotion(record,baseSurfaces,configurationIndex){
@@ -97,6 +102,7 @@ export function focusedPrescription(base,distanceM){
     motion.keys.forEach(k=>{t[k]=lerp(a.t[k],b.t[k],w);});
   }
   if(t.some(x=>!Number.isFinite(x)||x<0))throw new Error('对焦镜组超出有效行程（负间隔）；保留原焦点');
+  t=t.map((x,k)=>k<t.length-1?closeResidualGap(x):x);
   // Follow bench's native prescription: preserve every specified gap and let
   // the image coordinate follow the total track. No rigid coordinate rebasing.
   let z=0;

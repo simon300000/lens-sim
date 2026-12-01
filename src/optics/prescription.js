@@ -3,7 +3,7 @@
  * The material on a tx row is the medium AFTER that interface.
  */
 import { AIR, resolveGlass, refractiveIndex } from './glass.js';
-import { buildFocusMotion } from './focus-motion.js';
+import { buildFocusMotion, closeResidualGap } from './focus-motion.js';
 
 const numeric = token => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(token);
 const positiveRadius = value => Number.isFinite(value) && value > 0 ? value : null;
@@ -88,6 +88,7 @@ export function adaptLensRecord(record, catalog, { configurationIndex = 0 } = {}
   const focusMotion = buildFocusMotion(record, surfaces, configurationIndex);
   applyOverrides(surfaces, configuration?.thi, 'thicknessMm');
   applyOverrides(surfaces, configuration?.rdy, 'radiusMm');
+  for (const surface of surfaces.slice(0, -1)) surface.thicknessMm = closeResidualGap(surface.thicknessMm);
   const stopIndex = record.stop - 1;
   if (!Number.isInteger(stopIndex) || stopIndex < 0 || stopIndex >= surfaces.length) throw new Error(`Invalid 1-based stop ${record.stop} for ${record.id}`);
   const apertureMode = record.apmode ?? 'fno';
@@ -141,7 +142,7 @@ export function adaptLensRecord(record, catalog, { configurationIndex = 0 } = {}
     focusWavelengths:(record.wl??[]).map(w=>({nm:Number(w[0]),weight:Number(w[1])})),focusPrimaryIndex:record.pri??0,
     sensorMm: [36, 24], wavelengthRangeNm: [380, 780],
     apertureDataComplete: missing.length === 0, missingApertureSurfaces: missing, approximatedApertureSurfaces: approximated, warnings,
-    metadata: { src: record.src, kind: record.kind, note: record.note ?? '', fieldMode: record.fmode, fieldExtent: record.fov, empiricalVignetting: configuration?.vig ?? null, vigCoord: record.vigCoord ?? null, vigH: record.vigH ?? null, empiricalVignettingApplied: false },
+    metadata: { src: record.src, kind: record.kind, note: record.note ?? '', fieldMode: record.fmode, fieldExtent: configuration?.fov ?? record.fov, empiricalVignetting: configuration?.vig ?? null, vigCoord: record.vigCoord ?? null, vigH: configuration?.vigH ?? record.vigH ?? null, empiricalVignettingApplied: false },
   };
 }
 

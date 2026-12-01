@@ -88,7 +88,16 @@ test('all explicit focus tables agree with upstream spline / log-focal / inverse
     }
     tested++;
   }
-  assert.equal(tested,23);
+  assert.equal(tested,50);
+});
+
+test('a closed zoom gap stays exactly zero after the cam spline recomputes it',async()=>{
+  const base=adaptLensRecord(await read('canon-ef-16-35mm-f2-8l-usm'),catalog);
+  assert.equal(base.surfaces[26].thicknessMm,0);
+  for(const distanceM of [null,20,2]){
+    const {lens}=focusedPrescription(base,distanceM);
+    assert.equal(lens.surfaces[26].thicknessMm,0);assert.equal(lens.surfaces[27].zMm,lens.surfaces[26].zMm);
+  }
 });
 
 test('focus table mfd is clamped in sensor distance and reported back in first-vertex distance',()=>{

@@ -25,7 +25,7 @@ test('Noct native gaps plus cam RMS search fix the supplied 6m focus; agrees wit
  // The cam search keeps the native 1 mm image gap; a cam lens is not trimmed by default.
  assert.equal(result.lens.imageDistanceMm,1);assert.equal(result.lens.surfaces[0].zMm,0);
  assert.equal(result.contrast.offsetMm,0);
- const ctx=vm.createContext({last:{sys:{vig:null}}});
+ const ctx=vm.createContext({cur:{sys:{vig:null}}});
  vm.runInContext(await fs.readFile(new URL('../vendor/lens-bench/js/optics.js',import.meta.url),'utf8'),ctx);
  const app=await fs.readFile(new URL('../vendor/lens-bench/js/app.js',import.meta.url),'utf8');
  for(const name of ['camAt','camSearch']){const a=app.indexOf(`  function ${name}(`),b=app.indexOf('\n  function ',a+1);vm.runInContext(app.slice(a,b),ctx);}

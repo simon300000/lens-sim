@@ -63,7 +63,7 @@ export async function buildLensData({ output = defaultOutput } = {}) {
   catch { throw new Error('Cannot read lens-bench pinned Git SHA. Initialize the submodule and run this script from a checkout with readable Git metadata.'); }
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid upstream commit SHA');
   const indexSource = await fs.readFile(path.join(vendor, 'data/index.js'), 'utf8');
-  const indexMatch = /^\s*window\.LENSDB=\{index:(\[[\s\S]*\]),inline:\{\},base:"data\/lenses\/"\};?\s*$/.exec(indexSource);
+  const indexMatch = /^\s*window\.LENSDB=\{index:(\[[\s\S]*\]),inline:\{\},base:"data\/lenses\/"(?:,fcInline:\{\},fcBase:"data\/focus\/")?\};?\s*$/.exec(indexSource);
   if (!indexMatch) throw new Error('Upstream index format changed; review adapter');
   const metadata = new Map(JSON.parse(indexMatch[1]).map(item => [item.id, item]));
   const files = (await fs.readdir(path.join(vendor, 'data/lenses'))).filter(file => file.endsWith('.json')).sort();

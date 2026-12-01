@@ -242,6 +242,7 @@ const BRAND_RULES = [
   [/viltrox/i, '唯卓仕 Viltrox'], [/hasselblad/i, '哈苏 Hasselblad'], [/olympus|^om[\s_-]/i, '奥林巴斯 Olympus'],
   [/zeiss|loxia/i, '蔡司 ZEISS'], [/7artisans/i, '七工匠 7Artisans'], [/songraw/i, 'SONGRAW'], [/panasonic|lumix/i, '松下 Panasonic'],
   [/meike/i, '美科 MEIKE'], [/zhongyi/i, '中一光学 Zhongyi'],
+  [/minolta|rokkor/i, '美能达 Minolta'], [/ricoh/i, '理光 Ricoh'], [/brightinstar/i, '星曜 Brightinstar'],
 ];
 export function brandOf(lens = {}) {
   if (typeof lens.brand === 'string' && lens.brand.trim()) return lens.brand.trim();

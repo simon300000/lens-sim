@@ -44,7 +44,7 @@ test('XODD normalization keeps high powers representable and packs the productio
  assert.equal(Math.fround(1e30/1e4**28),0);assert.notEqual(normalizeAsphere(high).coefficients[27],0);
  assert.throws(()=>normalizeAsphere({...s,xodd:{normalizationRadiusMm:1,coefficients:[1e-100]}}),/f32/);
 });
-test('all 24 upstream XODD records and 102 configurations retain every coefficient and agree with authoritative upstream sag',async()=>{
+test('all 28 upstream XODD records and 120 configurations retain every coefficient and agree with authoritative upstream sag',async()=>{
  const context=vm.createContext({});vm.runInContext(await fs.readFile(new URL('../vendor/lens-bench/js/glassdb.js',import.meta.url),'utf8')+'\n'+await fs.readFile(new URL('../vendor/lens-bench/js/optics.js',import.meta.url),'utf8'),context);
  const dir=new URL('../vendor/lens-bench/data/lenses/',import.meta.url);let records=0,configs=0,comparisons=0;
  for(const file of await fs.readdir(dir)){
@@ -57,7 +57,7 @@ test('all 24 upstream XODD records and 102 configurations retain every coefficie
    }
   }
  }
- assert.equal(records,24);assert.equal(configs,102);assert.ok(comparisons>1000);
+ assert.equal(records,28);assert.equal(configs,120);assert.ok(comparisons>1000);
 });
 test('XODD off-axis refraction retraces at short, middle and long wavelengths',()=>{
  const lens=fixture(source);for(const nm of [390,550,770])for(const x of [.1,1,3,6]){

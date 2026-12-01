@@ -3,7 +3,7 @@
  *
  * Ported verbatim (as an ES module) from lens-bench js/lensio.js,
  * https://github.com/anvcor/lens-bench (GPL-3.0), pinned submodule commit
- * 454788a0469d14b44171c7a8871b2c41bcaa893f. Only the module wrapper changed;
+ * 710c8b76543a50008b6a869aee4c6954e15ab2f0. Only the module wrapper changed;
  * parsing rules, warnings and glass-catalog matching are the upstream ones so
  * an imported file produces the same record lens-bench itself would load.
  * The record is then adapted by src/optics/prescription.js like bundled data.
@@ -83,7 +83,25 @@ function parseSeq(text) {
 
   var out = { rows: [], stop: 0, warn: [] }, cur = null, inAsp = false, done = false;
 
-  function flush() { if (cur) { out.rows.push(cur); cur = null; } }
+  /* 面上的特殊面型在读完整个面以后才拼进 asph 那一栏：
+       SPS ODD Rn + SCO K / SCO ARn  → XODD Rn A1 … AN（CODE V 奇次多项式，第 n 项 = ARn·(r/Rn)^n，Rn 为 0 时不归一化）
+       DIF DOE + HOR / HWL / HCO Cj  → DOE M 1 a1 …（HCO 是 r^(2j) 的 OPD 系数（mm），相位 = 2π·OPD/λ₀，M = HOR） */
+  function flush() {
+    if (!cur) return;
+    if (cur._odd) {
+      var oa = cur._odd.a, on = oa.length - 1, os = [];
+      for (var q = 1; q <= on; q++) os.push(String(oa[q] || 0));
+      if (on > 0) { cur.asph = 'XODD ' + String(cur._odd.rn) + ' ' + os.join(' '); if (!cur.k) cur.k = '0'; }
+    }
+    if (cur._doe && cur._doe.c.length) {
+      var lm = (cur._doe.hwl || 587.56) / 1e6, ds = [];
+      for (var q2 = 1; q2 < cur._doe.c.length; q2++) ds.push(fmt(2 * Math.PI * (cur._doe.c[q2] || 0) / lm));
+      cur.asph = (cur.asph ? cur.asph + ' ' : '') + 'DOE ' + fmt(cur._doe.hor) + ' 1 ' + ds.join(' ');
+      if (!cur.k) cur.k = '0';
+    }
+    delete cur._odd; delete cur._doe;
+    out.rows.push(cur); cur = null;
+  }
 
   /* CODE V 多重结构（ZOO）记录：
        ZOO 5                      结构数
@@ -111,6 +129,10 @@ function parseSeq(text) {
       if (mF && (a === 'VUY' || a === 'VLY' || a === 'VUX' || a === 'VLX')) {
         o.zoo[a] = o.zoo[a] || {};
         o.zoo[a][parseInt(mF[1], 10) - 1] = vals;                // 键是视场序号 0 起
+      }
+      if (mF && (a === 'YIM' || a === 'YRI' || a === 'YAN')) {   // 按结构改视场（同 Zemax 的 YFIE）
+        o.zoo.FLDF = o.zoo.FLDF || {};
+        o.zoo.FLDF[parseInt(mF[1], 10) - 1] = vals.map(Math.abs);
       }
       return;
     }
@@ -154,7 +176,9 @@ function parseSeq(text) {
       flush(); inAsp = false;
       var r = num(tk[1]), t = num(tk[2]);
       cur = { R: (r === null || r === 0) ? 'inf' : fmt(r), T: t === null ? '0' : fmt(t), mat: '', sd: '', k: '', asph: '' };
-      if (tk[3] && !/^[-+]?[\d.]/.test(tk[3])) cur.mat = tk[3];
+      var mc = tk[3] ? /^(\d*\.?\d+(?:[eE][-+]?\d+)?):(\d*\.?\d+(?:[eE][-+]?\d+)?)$/.exec(tk[3]) : null;
+      if (mc) cur.mat = (+mc[1]).toFixed(6) + '/' + (+mc[2]).toFixed(4);   // CODE V 模型玻璃的另一种写法 nd:νd（n ≥ 2 只能这么写）
+      else if (tk[3] && !/^[-+]?[\d.]/.test(tk[3])) cur.mat = tk[3];
       else if (tk[3] && tk[4]) cur.mat = tk[3] + '/' + tk[4];     // nd vd 两个数
       else if (tk[3] && /^\d{6}\.\d+$/.test(tk[3])) {
         /* CODE V 的数字式（虚拟 / 模型）玻璃：整数部分 = (nd−1)×10⁶，小数部分 = νd/100。
@@ -176,16 +200,44 @@ function parseSeq(text) {
     if (key === 'ASP' || key === 'ASPH') { inAsp = true; if (!cur.k) cur.k = '0'; continue; }
     if (key === 'K') { cur.k = fmt(num(tk[1]) || 0); continue; }
     if (key === 'CUF' || key === 'CUY' || key === 'RDY') continue;
-    if (inAsp && /^[A-H]$/.test(key)) {                // A B C D E F G H = r^4 … r^18
-      var idx = 'ABCDEFGH'.indexOf(key);
+    if (key === 'SPS') {                               // 特殊面：只认奇次多项式 SPS ODD <NRADIUS>
+      if ((tk[1] || '').toUpperCase() === 'ODD') { inAsp = false; var rn0 = num(tk[2]); cur._odd = { rn: rn0 ? rn0 : 1, a: [] }; }
+      continue;
+    }
+    if (key === 'SCO' && cur._odd) {                   // SCO K v / SCO ARn v / SCO Cn v（C1 = K，C(n+1) = ARn），一行可写几组
+      for (var sj = 0; sj + 1 < tk.length;) {
+        if (tk[sj].toUpperCase() === 'SCO') sj++;
+        var sn0 = (tk[sj] || '').toUpperCase(), sv = num(tk[sj + 1]); sj += 2;
+        if (sv === null) continue;
+        var mAR = /^AR(\d+)$/.exec(sn0), mC = /^C(\d+)$/.exec(sn0);
+        if (sn0 === 'K' || (mC && +mC[1] === 1)) cur.k = fmt(sv);
+        else if (mAR) cur._odd.a[+mAR[1]] = sv;
+        else if (mC && +mC[1] > 1 && +mC[1] <= 31) cur._odd.a[+mC[1] - 1] = sv;
+      }
+      continue;
+    }
+    if (key === 'DIF') { if ((tk[1] || '').toUpperCase() === 'DOE') cur._doe = { hor: 1, hwl: null, c: [] }; continue; }
+    if (cur._doe && (key === 'HOR' || key === 'HWL' || key === 'HCT' || key === 'HCO')) {
+      for (var hj = 0; hj < tk.length;) {               // 一行可写几组：HWL 587.56; HCT R / HCO C1 v; HCO C2 v
+        var hk = tk[hj].toUpperCase();
+        if (hk === 'HOR') { cur._doe.hor = num(tk[hj + 1]) || 1; hj += 2; }
+        else if (hk === 'HWL') { cur._doe.hwl = num(tk[hj + 1]); hj += 2; }
+        else if (hk === 'HCT') hj += 2;
+        else if (hk === 'HCO') hj++;
+        else { var mh = /^C(\d+)$/.exec(hk); if (mh) cur._doe.c[+mh[1]] = num(tk[hj + 1]) || 0; hj += mh ? 2 : 1; }
+      }
+      continue;
+    }
+    if (inAsp && /^[A-HJ]$/.test(key)) {               // A B C D E F G H J = r^4 … r^20（CODE V 跳过 I）
+      var idx = 'ABCDEFGHJ'.indexOf(key);
       var a = (cur.asph ? cur.asph.split(/\s+/) : []);
       while (a.length <= idx) a.push('0');
       a[idx] = fmt(num(tk[1]) || 0);
       cur.asph = a.join(' ');
       // 同一行可能是 "A v; B v; C v; D v"
       for (var j = 2; j + 1 < tk.length; j += 2) {
-        if (!/^[A-H]$/.test(tk[j].toUpperCase())) break;
-        var id2 = 'ABCDEFGH'.indexOf(tk[j].toUpperCase());
+        if (!/^[A-HJ]$/.test(tk[j].toUpperCase())) break;
+        var id2 = 'ABCDEFGHJ'.indexOf(tk[j].toUpperCase());
         while (a.length <= id2) a.push('0');
         a[id2] = fmt(num(tk[j + 1]) || 0);
       }
@@ -312,7 +364,7 @@ function parseZmx(text) {
     else if (k === 'PWAV') pwav = +tk[1];
     else if (k === 'MNUM') mnum = +tk[1];
     else if (k === 'LTTL') { var m = /"([^"]*)"/.exec(ln); ltt[+tk[2]] = m ? m[1] : ('Z' + tk[2]); }
-    else if (/^(THIC|APER|CRVT|GLSS|FVCY|FVDY|FVCX|FVDX|FVAN|PRAM|SDIA)$/.test(k)) {
+    else if (/^(THIC|APER|CRVT|GLSS|FVCY|FVDY|FVCX|FVDX|FVAN|PRAM|SDIA|YFIE|XFIE)$/.test(k)) {
       var q = /"([^"]*)"/.exec(ln);
       mce.push({ op: k, p: +tk[1], c: +tk[2], v: num(tk[3]), s: q ? q[1] : '' });
     }
@@ -528,10 +580,25 @@ function parseZmx(text) {
         (z._fv = z._fv || {});
         (z._fv[e.op] = z._fv[e.op] || {});
         (z._fv[e.op][e.p - 1] = z._fv[e.op][e.p - 1] || [])[ci] = e.v;
+      } else if (e.op === 'YFIE') {               // p = Zemax 视场号（1 起，文件原顺序）
+        (z._yf = z._yf || {});
+        (z._yf[e.p - 1] = z._yf[e.p - 1] || [])[ci] = Math.abs(e.v);
+      } else if (e.op === 'XFIE') {
+        if (e.v) z._xf = true;
       } else if (e.op === 'GLSS') {
         out.warn.push('多重结构里有换玻璃 (GLSS 面 ' + e.p + ')，本页只跟随厚度 / 曲率 / F/# / 渐晕，玻璃保持第 1 结构。');
       }
     });
+    if (z._xf) out.warn.push('多重结构里按结构改了 X 视场 (XFIE)，本页只算 Y 视场。');
+    delete z._xf;
+    // 按结构改的 Y 视场（YFIE）：靠软件校正畸变的变焦，广角端光学像圈小于画幅，文件就这样缩视场。
+    // 换成「各结构的视场表」，和 out.fields 同样按基准视场由小到大排
+    if (z._yf) {
+      z.FLD = [];
+      for (var c2 = 0; c2 < mnum; c2++)
+        z.FLD[c2] = idx.map(function (p) { var t = z._yf[p]; return (t && t[c2] != null) ? t[c2] : Math.abs(yfln[p] || 0); });
+      delete z._yf;
+    }
     // FVxx 也换算成 VUY/VLY/VUX/VLX，并按视场重排
     if (z._fv) {
       ['VUY', 'VLY', 'VUX', 'VLX'].forEach(function (key) { z[key] = {}; });
@@ -619,6 +686,7 @@ function cfgsFrom(sq) {
   for (i = 0; i < n; i++) {
     var c = { title: (z.tit && z.tit[i]) || ('Z' + (i + 1)), thi: {}, rdy: {}, fno: null, obj: null, vig: null };
     if (z.FNO && z.FNO[i] != null) c.fno = z.FNO[i];
+    else if (!sq.fno && z.EPD && z.EPD[i] != null) c.fno = z.EPD[i];     // 孔径按入瞳直径定（EPD）时，fno 一栏装的就是入瞳直径
     ['THI', 'RDY'].forEach(function (op) {
       if (!z[op]) return;
       Object.keys(z[op]).forEach(function (kk) {
@@ -657,6 +725,17 @@ function cfgsFrom(sq) {
     if (c.obj === null && sq.objDist != null) c.obj = sq.objDist;
     if (c.obj === null || !(c.obj < 1e7)) c.obj = Infinity;   // 1e10/1e13/1e15 这类写法都是无限远
     list.push(c);
+  }
+  /* 按结构改的视场（Zemax YFIE / CODE V ZOO YIM·YRI·YAN）：只要有一个结构和基准视场表不同，
+     每个结构都写上自己的 fov（最大视场）和 vigH（视场表，渐晕系数按它对应），切结构时整套跟着换。
+     没有按结构改视场的镜头不写这两项，记录和原来逐字节相同。 */
+  var F0 = sq.fields || [], FL = [];
+  if (F0.length && (z.FLD || z.FLDF)) {
+    for (i = 0; i < n; i++)
+      FL[i] = z.FLD ? z.FLD[i].slice()
+        : F0.map(function (v, fi) { var t = z.FLDF[fi]; return (t && t[i] != null) ? t[i] : v; });
+    var differ = FL.some(function (fl) { return fl.some(function (v, fi) { return Math.abs(v - F0[fi]) > 1e-9; }); });
+    if (differ) list.forEach(function (c, ci) { c.fov = FL[ci][FL[ci].length - 1]; c.vigH = FL[ci]; });
   }
   return list;
 }

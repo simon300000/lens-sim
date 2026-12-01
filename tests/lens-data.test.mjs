@@ -117,6 +117,27 @@ test('one-based stop and zero-based cfg thickness/radius overrides apply before 
   assert.equal(infinityConfig.objectDistanceMm, null);
 });
 
+test('configuration field extent and vignetting heights override the record values', () => {
+  const record = fixture({ fmode: 'height', fov: 21.64, vigH: [0, 21.64], cfgs: [{ title: 'wide', fov: 19, vigH: [0, 19] }, { title: 'tele' }] });
+  const wide = adaptLensRecord(record, catalog, { configurationIndex: 0 });
+  assert.equal(wide.metadata.fieldExtent, 19);
+  assert.deepEqual(wide.metadata.vigH, [0, 19]);
+  const tele = adaptLensRecord(record, catalog, { configurationIndex: 1 });
+  assert.equal(tele.metadata.fieldExtent, 21.64);
+  assert.deepEqual(tele.metadata.vigH, [0, 21.64]);
+});
+
+test('floating-point residue in a closed interior gap becomes zero without hiding real or negative gaps', () => {
+  const gap = value => adaptLensRecord(fixture({ cfgs: [{ thi: { 0: value } }] }), catalog);
+  const closed = gap(2.842170943e-14);
+  assert.equal(closed.surfaces[0].thicknessMm, 0);
+  assert.equal(closed.surfaces[1].zMm, 0);
+  assert.equal(gap(1e-6).surfaces[0].thicknessMm, 1e-6);
+  assert.throws(() => gap(-2.842170943e-14), /Negative axial thickness/);
+  const image = adaptLensRecord(fixture({ cfgs: [{ thi: { 1: 2.13162820728e-14 } }] }), catalog);
+  assert.equal(image.imageDistanceMm, 2.13162820728e-14);
+});
+
 test('missing clear aperture falls back to drawing radius with approximation provenance', () => {
   const lens = adaptLensRecord(fixture({ tx: '50 3 N-BK7 -\n-50 40 - -', sdDraw: [10, 10], sdAp: [null, 9] }), catalog);
   assert.equal(lens.surfaces[0].apertureRadiusMm, 10);
